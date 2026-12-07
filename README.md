@@ -55,6 +55,10 @@ To bypass this restriction without root:
 2. The instrumentation runs inside Roamer's own process and invokes `startDelegateShellPermissionIdentity(myUid, null)`.
 3. This delegates shell permissions to Roamer's UID, allowing `overrideConfig` to run with `MODIFY_PHONE_STATE` under Roamer's caller identity rather than SHELL.
 
+### Override Persistence
+
+Overrides are written as persistent, so they survive a reboot. Where the system refuses a persistent override, Roamer falls back to a non-persistent one. On Xiaomi devices running Android 16 (HyperOS 3) the refusal arrives after the call has returned and crashes the phone process, so Roamer writes a non-persistent override from the start. There the override is lost on reboot and has to be applied again.
+
 ### Baseline-Free Restore
 
 Roamer does not persist pre-override snapshots. When restoring:

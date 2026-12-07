@@ -55,6 +55,10 @@ Roamer 的解决路径：
 2. Instrumentation 在应用进程内运行并执行 `startDelegateShellPermissionIdentity(myUid, null)`。
 3. 将 Shell 权限委派给应用自身的 UID，随后带 `MODIFY_PHONE_STATE` 权限以应用身份执行 `overrideConfig`。
 
+### 覆写的持久性
+
+覆写默认以持久方式写入，重启后依然生效。系统拒绝持久覆写时，Roamer 会改用非持久覆写。在运行 Android 16（HyperOS 3）的小米设备上，这一拒绝发生在调用返回之后，并会导致电话进程崩溃，因此 Roamer 从一开始就写入非持久覆写。在这些设备上，覆写会在重启后失效，需要重新应用。
+
 ### 无快照还原
 
 Roamer 不依赖本地保存的初始状态快照。在执行还原时：

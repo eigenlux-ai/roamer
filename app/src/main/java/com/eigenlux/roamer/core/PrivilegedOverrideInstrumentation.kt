@@ -195,6 +195,8 @@ class PrivilegedOverrideInstrumentation : Instrumentation() {
         )
         // On Xiaomi Android 16 builds, HyperOS can reject persistent overrides asynchronously.
         // The phone process can crash before the caller has a chance to fall back.
+        // Limited to Android 16 because that is the only release this was observed on;
+        // check again when a newer HyperOS base ships.
         val persistent = !(Build.VERSION.SDK_INT == Build.VERSION_CODES.BAKLAVA &&
             Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true))
         try {
