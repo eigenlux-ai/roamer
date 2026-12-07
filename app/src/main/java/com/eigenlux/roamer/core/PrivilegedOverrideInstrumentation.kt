@@ -2,6 +2,7 @@ package com.eigenlux.roamer.core
 
 import android.app.Instrumentation
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.os.Process
@@ -111,7 +112,7 @@ class PrivilegedOverrideInstrumentation : Instrumentation() {
                 }
                 require(!bundle.isEmpty) { "set has no valid fields" }
                 overrideConfig(mgr, subId, bundle)
-                log.append("SET subId=$subId OK\n")
+                log.append("SET subId=$subId submitted\n")
             }
 
             "restore", "clear" -> revert(subId, mgr, ctx, log, force = action == "clear")
@@ -192,11 +193,15 @@ class PrivilegedOverrideInstrumentation : Instrumentation() {
             PersistableBundle::class.java,
             Boolean::class.javaPrimitiveType,
         )
+        // On Xiaomi Android 16 builds, HyperOS can reject persistent overrides asynchronously.
+        // The phone process can crash before the caller has a chance to fall back.
+        val persistent = !(Build.VERSION.SDK_INT == Build.VERSION_CODES.BAKLAVA &&
+            Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true))
         try {
-            m.invoke(mgr, subId, bundle, true)
+            m.invoke(mgr, subId, bundle, persistent)
         } catch (e: InvocationTargetException) {
             val cause = e.targetException ?: e
-            if (cause is SecurityException) {
+            if (persistent && cause is SecurityException) {
                 try {
                     m.invoke(mgr, subId, bundle, false)
                     return
