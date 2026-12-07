@@ -20,6 +20,9 @@ Roamer handles this by:
 
 `startInstrumentation` resolves the instrumentation in the user it is given and returns false when it is not installed there, so the call passes `SystemServices.userId()`, never a fixed `0`.
 
+### Override Persistence
+`overrideConfig` is called with `persistent = true` first and retried with `false` when it throws a `SecurityException`. On Xiaomi devices on Android 16 (HyperOS 3) the persistent call returns and `com.android.phone` then throws while processing it, which the retry cannot catch, so the first call is already non-persistent there and the override is lost on reboot. The check is limited to SDK 36 because that is the only release it was observed on.
+
 ### Baseline-Free Restore
 Roamer does not persist pre-override snapshots. Values are re-derived at runtime:
 - **Country ISO**: Derived from the immutable MCC (`MccUtil.countryFromMcc(getSimOperator)`). Restore uses a two-step write: write back the real ISO first to update the subscription database, then call `overrideConfig(null)` to clear the layer.
