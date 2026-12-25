@@ -73,6 +73,8 @@ Restore only targets SIMs detected as overridden, which is decided by comparing 
 
 The instrumentation runs inside the app process, so it hands its outcome (overall error and per-SIM failures) back in memory. A failed run is reported immediately with its real cause; telephony state is polled only for SIMs the run did not report as failed.
 
+Roamer checks the requested country ISO and carrier name across all targeted SIMs for up to five seconds. If only one of the two matches, the log shows **Partial success** and lists the expected and reported values for the mismatch. For a carrier name mismatch, the log also includes the SIM's CarrierConfig name settings when available. The **Overridden** badge still reflects the country ISO.
+
 ### Reflection & Hidden APIs
 
 All hidden API accesses use [HiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass), avoiding compile-time hidden API stubs.

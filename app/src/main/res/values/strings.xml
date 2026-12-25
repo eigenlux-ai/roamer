@@ -62,6 +62,7 @@
     <!-- ===== Controller result messages ===== -->
     <string name="err_shizuku_unavailable">Shizuku is not authorized or not running</string>
     <string name="err_no_target_sim">No target slot</string>
+    <string name="err_empty_override">Select a country or carrier.</string>
     <!-- Operation nouns, substituted as %1$s into the result templates below. -->
     <string name="op_override">Override</string>
     <string name="op_restore">Restore</string>
@@ -71,6 +72,11 @@
     <string name="result_all_success">%1$s succeeded for all %2$d SIMs (%3$s)</string>
     <string name="result_all_fail">%1$s failed: 0/%2$d took effect (%3$s; see logcat RoamerPriv)</string>
     <string name="result_partial">%1$s partially succeeded: %2$d/%3$d took effect; subId=%4$s did not (see logcat RoamerPriv)</string>
+    <string name="result_override_iso_only">Country matched. Carrier name did not match.</string>
+    <string name="result_override_name_only">Carrier name matched. Country did not match.</string>
+    <string name="result_override_mixed">SIM overrides · Successful %1$d · Partial %2$d · Failed %3$d</string>
+    <string name="detail_override_mismatch">subId=%1$d · %2$s · Expected “%3$s”, got “%4$s”.</string>
+    <string name="detail_override_unavailable">subId=%1$d · %2$s · Expected “%3$s”. No value reported.</string>
     <string name="result_fail">%1$s failed: %2$s</string>
     <string name="detail_iso_restored">ISO restored to the real value</string>
     <string name="detail_layer_cleared">override layer cleared</string>

@@ -62,6 +62,7 @@
     <!-- ===== Controller 结果消息 ===== -->
     <string name="err_shizuku_unavailable">Shizuku 未授权或未运行</string>
     <string name="err_no_target_sim">无目标卡槽</string>
+    <string name="err_empty_override">请选择国家/地区或运营商。</string>
     <!-- 操作动词,作为 %1$s 代入下方结果模板。 -->
     <string name="op_override">覆写</string>
     <string name="op_restore">还原</string>
@@ -71,6 +72,11 @@
     <string name="result_all_success">%1$s %2$d 卡全部成功(%3$s)</string>
     <string name="result_all_fail">%1$s 失败:0/%2$d 生效(%3$s;看 logcat RoamerPriv)</string>
     <string name="result_partial">%1$s 部分成功:%2$d/%3$d 生效,未生效 subId=%4$s(看 logcat RoamerPriv)</string>
+    <string name="result_override_iso_only">国家/地区已匹配，运营商名未匹配。</string>
+    <string name="result_override_name_only">运营商名已匹配，国家/地区未匹配。</string>
+    <string name="result_override_mixed">覆写成功 %1$d 张卡，部分成功 %2$d 张，失败 %3$d 张。</string>
+    <string name="detail_override_mismatch">subId=%1$d · %2$s应为「%3$s」，系统返回「%4$s」。</string>
+    <string name="detail_override_unavailable">subId=%1$d · 未读到%2$s，目标值为「%3$s」。</string>
     <string name="result_fail">%1$s 失败: %2$s</string>
     <string name="detail_iso_restored">iso 已回真值</string>
     <string name="detail_layer_cleared">覆写层已清除</string>

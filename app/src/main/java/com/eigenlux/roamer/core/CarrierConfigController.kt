@@ -6,6 +6,7 @@ import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.util.Log
 import com.eigenlux.roamer.R
+import kotlin.time.TimeSource
 
 /**
  * Orchestrates SIM enumeration, triggers instrumentation operations for override/restore,
@@ -26,17 +27,20 @@ object CarrierConfigController {
         val output: String,
         val total: Int = 1,
         val succeeded: Int = if (ok) 1 else 0,
+        val partiallyApplied: Int = 0,
     ) {
-        val partial: Boolean get() = succeeded in 1 until total
+        val partial: Boolean get() = partiallyApplied > 0 || succeeded in 1 until total
 
         /**
          * Merges the results of two consecutive operations into one report.
          */
         operator fun plus(other: Result): Result = Result(
             ok = ok && other.ok,
-            output = "$output\n${other.output}",
+            // The transient result message shows only the first line.
+            output = if (ok && !other.ok) "${other.output}\n$output" else "$output\n${other.output}",
             total = total + other.total,
             succeeded = succeeded + other.succeeded,
+            partiallyApplied = partiallyApplied + other.partiallyApplied,
         )
     }
 
@@ -93,19 +97,30 @@ object CarrierConfigController {
         if (!ShizukuManager.hasPermission()) return Result(false, ctx.getString(R.string.err_shizuku_unavailable))
         if (subIds.isEmpty()) return Result(false, ctx.getString(R.string.err_no_target_sim))
         val wantIso = iso?.takeIf { it.isNotBlank() }?.lowercase()
+        val wantName = name?.takeIf { it.isNotBlank() }
+        if (wantIso == null && wantName == null) return Result(false, ctx.getString(R.string.err_empty_override))
         val extras = buildMap {
             put("action", "set"); put("subId", subIds.joinToString(","))
-            iso?.takeIf { it.isNotBlank() }?.let { put("iso", it) }
-            name?.takeIf { it.isNotBlank() }?.let { put("name", it) }
+            wantIso?.let { put("iso", it) }
+            wantName?.let { put("name", it) }
         }
-        val op = ctx.getString(R.string.op_override)
         return runCatching {
             val outcome = InstrumentationTrigger.trigger(ctx, extras)
-            if (outcome?.ok == false) return@runCatching rejected(ctx, op, subIds, outcome)
-            val settled = { subId: Int -> wantIso == null || effectiveIso(ctx, subId) == wantIso }
-            val done = awaitSettled(subIds, outcome, settled)
-            summarize(ctx, op, subIds, done, "iso='${wantIso ?: "-"}' name='${name ?: "-"}'", outcome)
-        }.getOrElse { fail(ctx, op, it) }
+            verifyOverride(ctx, subIds, wantIso, wantName, outcome)
+        }.getOrElse { fail(ctx, ctx.getString(R.string.op_override), it) }
+    }
+
+    internal fun verifyOverride(
+        ctx: Context,
+        subIds: List<Int>,
+        wantIso: String?,
+        wantName: String?,
+        outcome: InstrumentationOutcome?,
+    ): Result {
+        val op = ctx.getString(R.string.op_override)
+        if (outcome?.ok == false) return rejected(ctx, op, subIds, outcome)
+        val checks = awaitSettled(subIds, outcome) { subId -> readBack(ctx, subId, wantIso, wantName) }
+        return summarize(ctx, op, subIds, checks, "iso='${wantIso ?: "-"}' name='${wantName ?: "-"}'", outcome)
     }
 
     /**
@@ -130,24 +145,47 @@ object CarrierConfigController {
         return runCatching {
             val outcome = InstrumentationTrigger.trigger(ctx, mapOf("action" to action, "subId" to subIds.joinToString(",")))
             if (outcome?.ok == false) return@runCatching rejected(ctx, op, subIds, outcome)
-            val settled = { subId: Int -> val ri = realIsos[subId].orEmpty(); ri.isBlank() || effectiveIso(ctx, subId) == ri }
-            val done = awaitSettled(subIds, outcome, settled)
-            summarize(ctx, op, subIds, done, ctx.getString(detailRes), outcome)
+            val checks = awaitSettled(subIds, outcome) { subId -> readBack(ctx, subId, realIsos[subId], null) }
+            summarize(ctx, op, subIds, checks, ctx.getString(detailRes), outcome)
         }.getOrElse { fail(ctx, op, it) }
     }
 
-    /**
-     * Polls until every SIM the instrumentation did not report as failed satisfies [settled],
-     * then returns the SIMs that did.
-     */
-    private inline fun awaitSettled(
+    /** A single read of the requested fields. Restore may have no known ISO to verify. */
+    internal class Readback(
+        val wantIso: String?,
+        val wantName: String?,
+        val iso: String?,
+        val name: String?,
+    ) {
+        val isoMismatch = !wantIso.isNullOrBlank() && !wantIso.equals(iso, ignoreCase = true)
+        val nameMismatch = !wantName.isNullOrBlank() && wantName != name
+        val complete = !isoMismatch && !nameMismatch
+        val partial = !wantIso.isNullOrBlank() && !wantName.isNullOrBlank() && isoMismatch != nameMismatch
+    }
+
+    private fun readBack(ctx: Context, subId: Int, wantIso: String?, wantName: String?): Readback {
+        val tm = runCatching { tmFor(ctx, subId) }.getOrNull()
+        // SubscriptionInfo.carrierName is a display fallback, not proof that the SIM reports the name.
+        val iso = if (wantIso.isNullOrBlank()) null else runCatching { tm?.simCountryIso }.getOrNull()
+        val name = if (wantName.isNullOrBlank()) null else runCatching { tm?.simOperatorName }.getOrNull()
+        return Readback(wantIso, wantName, iso, name)
+    }
+
+    /** All SIMs share one deadline. Report the same sample that ended the poll. */
+    internal fun awaitSettled(
         subIds: List<Int>,
         outcome: InstrumentationOutcome?,
-        settled: (Int) -> Boolean,
-    ): List<Int> {
+        timeoutMs: Long = POLL_TIMEOUT_MS,
+        read: (Int) -> Readback,
+    ): Map<Int, Readback> {
         val candidates = subIds - outcome?.failures?.keys.orEmpty()
-        pollUntil { candidates.all(settled) }
-        return candidates.filter(settled)
+        val start = TimeSource.Monotonic.markNow()
+        while (true) {
+            val checks = candidates.associateWith(read)
+            val remaining = timeoutMs - start.elapsedNow().inWholeMilliseconds
+            if (checks.values.all { it.complete } || remaining <= 0) return checks
+            Thread.sleep(minOf(remaining, POLL_INTERVAL_MS))
+        }
     }
 
     private fun rejected(ctx: Context, op: String, subIds: List<Int>, outcome: InstrumentationOutcome): Result =
@@ -162,35 +200,48 @@ object CarrierConfigController {
         ctx: Context,
         verb: String,
         subIds: List<Int>,
-        succeeded: List<Int>,
+        checks: Map<Int, Readback>,
         detail: String,
         outcome: InstrumentationOutcome?,
     ): Result {
         val total = subIds.size
-        val n = succeeded.size
-        val failed = subIds - succeeded.toSet()
+        val failed = subIds.filter { checks[it]?.complete != true }
+        val n = total - failed.size
+        val partial = checks.values.count { it.partial }
         val output = when {
+            total == 1 && partial == 1 -> ctx.getString(
+                if (checks.getValue(subIds.single()).nameMismatch) R.string.result_override_iso_only
+                else R.string.result_override_name_only,
+            )
+            partial > 0 -> ctx.getString(R.string.result_override_mixed, n, partial, total - n - partial)
             total == 1 -> if (n == 1) ctx.getString(R.string.result_single_success, verb, detail)
                 else ctx.getString(R.string.result_single_timeout, verb, POLL_TIMEOUT_MS.toInt(), detail)
             n == total -> ctx.getString(R.string.result_all_success, verb, total, detail)
             n == 0 -> ctx.getString(R.string.result_all_fail, verb, total, detail)
             else -> ctx.getString(R.string.result_partial, verb, n, total, failed.joinToString(","))
         }
-        val reasons = outcome?.failures.orEmpty().entries.joinToString("") { "\nsubId=${it.key}: ${it.value}" }
-        return Result(ok = n == total, output = output + reasons, total = total, succeeded = n)
-    }
-
-    private fun effectiveIso(ctx: Context, subId: Int): String =
-        runCatching { tmFor(ctx, subId).simCountryIso.orEmpty().lowercase() }.getOrDefault("")
-
-    private inline fun pollUntil(pred: () -> Boolean): Boolean {
-        val deadline = System.currentTimeMillis() + POLL_TIMEOUT_MS
-        while (System.currentTimeMillis() < deadline) {
-            if (pred()) return true
-            Thread.sleep(POLL_INTERVAL_MS)
+        val message = buildString {
+            append(output)
+            outcome?.failures?.forEach { (id, reason) -> append("\nsubId=$id: $reason") }
+            for ((id, check) in checks) {
+                if (check.isoMismatch) {
+                    append('\n').append(mismatch(ctx, id, R.string.field_country, check.wantIso, check.iso))
+                }
+                if (check.nameMismatch) {
+                    append('\n').append(mismatch(ctx, id, R.string.field_carrier, check.wantName, check.name))
+                    Diagnostics.carrierNameConfig(ctx, id)?.let { append('\n').append(it) }
+                }
+            }
         }
-        return false
+        return Result(ok = n == total, output = message, total = total, succeeded = n, partiallyApplied = partial)
     }
+
+    private fun mismatch(ctx: Context, id: Int, field: Int, expected: String?, actual: String?): String =
+        if (actual.isNullOrBlank()) {
+            ctx.getString(R.string.detail_override_unavailable, id, ctx.getString(field), expected)
+        } else {
+            ctx.getString(R.string.detail_override_mismatch, id, ctx.getString(field), expected, actual)
+        }
 
     private fun tmFor(ctx: Context, subId: Int): TelephonyManager =
         (ctx.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager)

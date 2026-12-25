@@ -73,6 +73,8 @@ Roamer 不依赖本地保存的初始状态快照。在执行还原时：
 
 Instrumentation 在应用进程内运行，因此直接在内存中把执行结果（整体错误和每张卡的失败原因）交还给调用方。执行失败时会立即报告真实原因；只有未被报告失败的卡才会继续轮询 Telephony 状态。
 
+覆写时，Roamer 最多等待 5 秒，逐卡核对指定的国家 ISO 和运营商名称。两项只匹配一项时，日志显示「部分成功」，列出未匹配项的目标值和系统返回值。若运营商名称未匹配，日志还会在可读取时附上该卡的 CarrierConfig 名称配置。「已覆写」标记仍按国家 ISO 判断。
+
 ### 反射与隐藏 API
 
 隐藏 API 的调用全部基于 [HiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) 实现，编译期无需依赖隐藏 Stub。
